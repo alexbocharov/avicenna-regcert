@@ -2,12 +2,11 @@
 // Licensed under the MIT License. See LICENSE in the project root for license information.
 
 #:sdk Microsoft.NET.Sdk
-#:package System.CommandLine@2.0.0-rc.1.25451.107
+#:package System.CommandLine@2.0.0-rc.2.25502.107
 #:package Spectre.Console@0.52.1-preview.0.4
 #:package Oracle.ManagedDataAccess.Core@23.26.0
 
 using System.CommandLine;
-
 using Spectre.Console;
 
 Option<string> userOption = new("--user", "-u")
@@ -49,15 +48,8 @@ rootCommand.SetAction(async (parseResult) =>
     var input = parseResult.GetValue(inputOption);
 });
 
-var invokeConfig = new InvocationConfiguration()
-{
-    EnableDefaultExceptionHandler = true,
-    // HACK: Workaround until we get 10.0 RC2: https://github.com/dotnet/command-line-api/pull/2674/files
-    ProcessTerminationTimeout = TimeSpan.FromSeconds(2)
-};
-
 ParseResult parseResult = rootCommand.Parse(args);
-return await parseResult.InvokeAsync(invokeConfig);
+return await parseResult.InvokeAsync();
 
 static string ReadPassword()
     => AnsiConsole.Prompt(
