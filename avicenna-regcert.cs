@@ -183,70 +183,90 @@ rootCommand.SetAction(async (parseResult) =>
                 }
             });
 
-        using OracleCommand truncateCommand = connection.CreateCommand();
-        truncateCommand.CommandText = """TRUNCATE TABLE RRMOEQPMODEL_TMP""";
-        await truncateCommand.ExecuteNonQueryAsync();
-
         int batchSize = 50000;
-        int processed = 0;
+
+        long minId = dataDictionary.Records.Min(r => r.Id);
+        long currentId = minId;
+        long maxId = dataDictionary.Records.Max(r => r.Id);
 
         await AnsiConsole.Progress()
             .AutoClear(false)
-            .Columns(new ProgressColumn[]
-            {
+            .Columns(
                 new TaskDescriptionColumn(),
                 new ProgressBarColumn(),
                 new PercentageColumn(),
                 new RemainingTimeColumn(),
-                new SpinnerColumn(),
-            })
+                new ElapsedTimeColumn(),
+                new SpinnerColumn()
+            )
             .StartAsync(async ctx =>
             {
-                var task = ctx.AddTask("Synchronizing records...", maxValue: totalRecords);
-                while (processed < totalRecords)
+                var task = ctx.AddTask("Synchronizing records...", maxValue: maxId - minId + 1);
+
+                while (currentId <= maxId)
                 {
-                    int startRow = processed + 1;
-                    int endRow = Math.Min(processed + batchSize, totalRecords);
+                    long endId = currentId + batchSize - 1;
+                    if (endId > maxId) endId = maxId;
 
                     using OracleCommand syncCommand = connection.CreateCommand();
-                    syncCommand.CommandText = $"""
+                    syncCommand.CommandText = """
                         MERGE INTO RRMOEQPMODEL T
-                            USING (SELECT * FROM (SELECT ROW_NUMBER() OVER (ORDER BY ID) AS ROW_NUM, V.* FROM RRMOEQPMODEL_TMP V)
-                                    WHERE ROW_NUM BETWEEN :startRow AND :endRow) S
-                            ON (T.VERSION = S.VERSION AND T.ID = S.ID)
-                            WHEN MATCHED THEN
-                              UPDATE SET
-                                T.ID_RU = S.ID_RU,
-                                T.ID_MODEL = S.ID_MODEL,
-                                T.STATUS_RU = S.STATUS_RU,
-                                T.LABEL_RU = S.LABEL_RU,
-                                T.STATUS = S.STATUS,
-                                T.LABEL = S.LABEL,
-                                T.DT_FROM = S.DT_FROM,
-                                T.DT_TO = S.DT_TO,
-                                T.REG_NUMBER = S.REG_NUMBER,
-                                T.REG_DATE = S.REG_DATE,
-                                T.REG_DATE_END = S.REG_DATE_END,
-                                T.PRODUCER = S.PRODUCER,
-                                T.PROD_OKSM_ID = S.PROD_OKSM_ID,
-                                T.PROD_COUNTRY = S.PROD_COUNTRY,
-                                T.OKP = S.OKP,
-                                T.CLASS = S.CLASS,
-                                T.KIND = S.KIND
-                            WHEN NOT MATCHED THEN
-                              INSERT (RN, VERSION, ID, ID_RU, ID_MODEL, STATUS_RU, LABEL_RU, STATUS, LABEL, DT_FROM, DT_TO, REG_NUMBER, REG_DATE, REG_DATE_END, PRODUCER, PROD_OKSM_ID, PROD_COUNTRY, OKP, CLASS, KIND)
-                              VALUES (GEN_ID, S.VERSION, S.ID, S.ID_RU, S.ID_MODEL, S.STATUS_RU, S.LABEL_RU, S.STATUS, S.LABEL, S.DT_FROM, S.DT_TO, S.REG_NUMBER, S.REG_DATE, S.REG_DATE_END, S.PRODUCER, S.PROD_OKSM_ID, S.PROD_COUNTRY, S.OKP, S.CLASS, S.KIND)
-                        """;
+                        USING (
+                            SELECT *
+                            FROM RRMOEQPMODEL_TMP V
+                            WHERE V.ID BETWEEN :startId AND :endId
+                        ) S
+                        ON (T.VERSION = S.VERSION AND T.ID = S.ID)
+                        WHEN MATCHED THEN
+                        UPDATE SET
+                            T.ID_RU = S.ID_RU,
+                            T.ID_MODEL = S.ID_MODEL,
+                            T.STATUS_RU = S.STATUS_RU,
+                            T.LABEL_RU = S.LABEL_RU,
+                            T.STATUS = S.STATUS,
+                            T.LABEL = S.LABEL,
+                            T.DT_FROM = S.DT_FROM,
+                            T.DT_TO = S.DT_TO,
+                            T.REG_NUMBER = S.REG_NUMBER,
+                            T.REG_DATE = S.REG_DATE,
+                            T.REG_DATE_END = S.REG_DATE_END,
+                            T.PRODUCER = S.PRODUCER,
+                            T.PROD_OKSM_ID = S.PROD_OKSM_ID,
+                            T.PROD_COUNTRY = S.PROD_COUNTRY,
+                            T.OKP = S.OKP,
+                            T.CLASS = S.CLASS,
+                            T.KIND = S.KIND
+                        WHEN NOT MATCHED THEN
+                        INSERT (RN, VERSION, ID, ID_RU, ID_MODEL, STATUS_RU, LABEL_RU, STATUS, LABEL,
+                                DT_FROM, DT_TO, REG_NUMBER, REG_DATE, REG_DATE_END,
+                                PRODUCER, PROD_OKSM_ID, PROD_COUNTRY, OKP, CLASS, KIND)
+                        VALUES (GEN_ID, S.VERSION, S.ID, S.ID_RU, S.ID_MODEL, S.STATUS_RU, S.LABEL_RU,
+                                S.STATUS, S.LABEL, S.DT_FROM, S.DT_TO, S.REG_NUMBER, S.REG_DATE,
+                                S.REG_DATE_END, S.PRODUCER, S.PROD_OKSM_ID, S.PROD_COUNTRY,
+                                S.OKP, S.CLASS, S.KIND)
+                    """;
 
-                    syncCommand.Parameters.Add(new OracleParameter("startRow", startRow));
-                    syncCommand.Parameters.Add(new OracleParameter("endRow", endRow));
+                    syncCommand.Parameters.Add(new OracleParameter("startId", currentId));
+                    syncCommand.Parameters.Add(new OracleParameter("endId", endId));
 
                     int affectedRows = await syncCommand.ExecuteNonQueryAsync();
 
-                    processed = endRow;
-                    task.Increment(batchSize);
-                    task.Description = $"Synchronizing records {processed}/{totalRecords} ({affectedRows} affected)";
+                    // обновляем прогресс
+                    task.Increment(endId - currentId + 1);
+                    task.Description = $"Synchronizing IDs {currentId}-{endId} ({affectedRows} affected)";
+
+                    currentId = endId + 1;
                 }
+            });
+    
+        await AnsiConsole.Status()
+            .Spinner(Spinner.Known.Dots)
+            .StartAsync("Truncating temporary table...", async ctx =>
+            {
+                using OracleCommand truncateCommand = connection.CreateCommand();
+                truncateCommand.CommandText = """TRUNCATE TABLE RRMOEQPMODEL_TMP""";
+                await truncateCommand.ExecuteNonQueryAsync();
+                AnsiConsole.MarkupLine("[green]Temporary table truncated.[/]");
             });
         
         AnsiConsole.MarkupLine("[green]Synchronization completed.[/]");
