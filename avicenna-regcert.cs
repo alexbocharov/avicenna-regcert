@@ -5,6 +5,7 @@
 #:package System.CommandLine@2.0.0-rc.2.25502.107
 #:package Spectre.Console@0.52.1-preview.0.4
 #:package Oracle.ManagedDataAccess.Core@23.26.0
+#:package System.Security.Cryptography.Pkcs@11.0.0
 
 using System.CommandLine;
 using System.Data;
